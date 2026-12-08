@@ -20,6 +20,9 @@ and lobby inventory actions.
 - Fixed: Auto Answer didn't record its own pick when it answered by key press, so right/wrong feedback was sometimes lost.
 - Fixed: typing in the menu could count as picking an answer.
 - Removed unused variables (`catch (error)` bindings that were never read).
+- Tested on a real Gold Quest game: Blooket sends one question at a time with no answer key (`text`, `answers`, `image`, `number`, `qType`), and nothing answer-shaped is in page state, game-room state, storage or network traffic. The correct answer only arrives in the feedback after you answer (`correctAnswers`), and that is where Auto Answer learns it.
+- Fixed: sets that reuse one question text (e.g. "Name that Logo!") and differ only by image shared a single learned answer. Questions with an image are now stored as `text #imagefile`; plain text is still used as a fallback, so `Question | Answer` imports keep working. `BlookJS.answers.inspect()` shows the id, plus the known answer and any choices known to be wrong.
+- Fixed: when the same question came up twice in a row, the second answer's feedback was not recorded.
 
 ### v0.14.1
 Bug Fixes:

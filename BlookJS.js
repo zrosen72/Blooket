@@ -52,7 +52,7 @@
   const WRONG_STORE_KEY = "blookjs-wrong";
   const wrongTable = new Map();
   let lastPicked = null;
-  let lastRecorded = "";
+  let lastRecorded = null;
   let recordTimer = null;
   try {
     const raw = window.localStorage.getItem(ANSWER_STORE_KEY);
@@ -1059,8 +1059,22 @@
 
   const normalize = text => String(text ?? "").replace(/\s+/g, " ").trim().toLowerCase();
 
+  // Many sets reuse one text ("Name that Logo!") and tell questions apart by image,
+  // so a question with an image is keyed as "text #imagefile".
+  const imageTag = image => (typeof image === "string"
+    ? (image.split(/[?#]/)[0].split("/").pop() || "").replace(/\.[a-z0-9]+$/i, "")
+    : "");
+
+  const qid = (text, image) => {
+    const t = String(text ?? "").trim();
+    const tag = imageTag(image);
+    return t && tag ? t + " #" + tag : t;
+  };
+
+  const infoId = info => qid(info.question.text, info.question.image);
+
   const isWrong = (info, index) => {
-    const set = wrongTable.get(String(info.question.text || "").trim());
+    const set = wrongTable.get(infoId(info));
     return Boolean(set && set.has(normalize(info.choices[index])));
   };
 
@@ -1133,22 +1147,23 @@
     return -1;
   };
 
-  const storedAnswer = text => {
-    const exact = answerTable.get(String(text || "").trim());
-    if (exact) return exact;
-    const want = normalize(text);
-    if (!want) return undefined;
-    for (const [q, a] of answerTable) if (normalize(q) === want) return a;
-    return undefined;
+  const storedAnswers = info => {
+    const keys = [...new Set([infoId(info), String(info.question.text ?? "").trim()])].filter(Boolean);
+    const out = keys.map(k => answerTable.get(k)).filter(Boolean);
+    const wanted = keys.map(normalize);
+    for (const [q, a] of answerTable) if (wanted.includes(normalize(q))) out.push(a);
+    return out;
   };
 
   const knownAnswerIndex = info => {
     const inspected = inspectedAnswerIndex(info);
     if (inspected >= 0) return inspected;
-    const known = storedAnswer(info.question.text);
-    if (!known) return -1;
-    const want = normalize(known);
-    return info.choices.findIndex(c => normalize(c) === want);
+    for (const known of storedAnswers(info)) {
+      const want = normalize(known);
+      const idx = info.choices.findIndex(c => normalize(c) === want);
+      if (idx >= 0 && !isWrong(info, idx)) return idx;
+    }
+    return -1;
   };
 
   const guessIndex = info => {
@@ -1179,7 +1194,7 @@
     }
     return list.map(item => {
       if (!item || typeof item !== "object") return null;
-      const question = typeof item.question === "string" ? item.question : item.text;
+      const question = qid(typeof item.question === "string" ? item.question : item.text, item.image);
       const correct = correctTextsOf(item);
       return { question, answer: correct.length ? correct[0] : item.answer };
     });
@@ -1238,7 +1253,7 @@
       const text = typeof node.question === "string" ? node.question : typeof node.text === "string" ? node.text : null;
       if (text) {
         const correct = correctTextsOf(node);
-        if (correct.length && rememberAnswer(text, correct[0])) found += 1;
+        if (correct.length && rememberAnswer(qid(text, node.image), correct[0])) found += 1;
       }
       if (depth >= 8) continue;
       let values;
@@ -1382,14 +1397,16 @@
 
   const recordFeedback = info => {
     const key = questionKey(info);
-    if (lastRecorded === key) return;
-    lastRecorded = key;
     const fb = info.feedback;
+    // Each answer gets a new feedback object, so a question asked twice in a row is still recorded.
+    const mark = fb && typeof fb === "object" ? fb : key;
+    if (lastRecorded === mark) return;
+    lastRecorded = mark;
     const correct = Array.isArray(fb.correctAnswers) ? fb.correctAnswers : mapValues(fb.correctAnswers);
     let answer = correct.length ? String(correct[0]) : null;
     if (!answer && fb.isCorrect === true && lastPicked && lastPicked.key === key) answer = lastPicked.answer;
-    if (answer) rememberAnswer(info.question.text, answer);
-    if (fb.isCorrect === false && lastPicked && lastPicked.key === key) rememberWrong(info.question.text, lastPicked.answer);
+    if (answer) rememberAnswer(infoId(info), answer);
+    if (fb.isCorrect === false && lastPicked && lastPicked.key === key) rememberWrong(infoId(info), lastPicked.answer);
   };
 
   const recordTick = () => {
@@ -1870,8 +1887,12 @@
       inspect: () => {
         const info = readQuestion();
         if (!info) return { ok: false, error: "no question on screen" };
+        const known = knownAnswerIndex(info);
         return {
           ok: true,
+          id: infoId(info),
+          known: known >= 0 ? info.choices[known] : null,
+          wrong: info.choices.filter((_, i) => isWrong(info, i)),
           questionKeys: Object.keys(info.question),
           propKeys: Object.keys(info.props).filter(k => typeof info.props[k] !== "function"),
           candidates: answerSources(info),
