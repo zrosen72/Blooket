@@ -14,7 +14,7 @@ browser console.
 | Game | Script | Status | Docs |
 |---|---|---|---|
 | Blooket | [`blooket/BlookJS.js`](blooket/BlookJS.js) | Working | [blooket/README.md](blooket/README.md) |
-| Quizlet | `quizlet/` | Planned | [docs/quizlet-prompt.md](docs/quizlet-prompt.md) |
+| Quizlet | [`quizlet/QuizletJS.js`](quizlet/QuizletJS.js) | In progress (Quizlet Live) | [quizlet/README.md](quizlet/README.md) |
 | Kahoot | `kahoot/` | Planned | |
 
 ## Layout
@@ -24,6 +24,7 @@ README.md          this overview
 build.py           rebuilds every game's bookmarklet
 LICENSE
 blooket/           BlookJS: script, bookmarklet, docs and changelog
+quizlet/           QuizletJS: script, bookmarklet, docs and changelog
 docs/              plans and notes
 ```
 
