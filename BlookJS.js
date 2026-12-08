@@ -328,20 +328,37 @@
         return;
       }
       const position = learned >= 0 ? learned : guessIndex(info);
-      answered = { key, at: now, via: position < 4 ? "key" : "direct", position };
+      answered = { key, at: 0, position, tries: 0, sent: false };
       lastPicked = { key, answer: info.choices[position].trim() };
-      if (position >= 4) {
-        info.props.sendAnswer(info.choices[position]);
+    }
+    // Answer exactly once. A second answer makes the server reply "incorrect" with no
+    // answers, which greys out every choice. Retry only while the page shows nothing was sent.
+    if (answered.sent) return;
+    if (answered.tries > 0) {
+      const sentOnPage = answerSentOnPage(info);
+      if (sentOnPage !== false || answered.tries >= 3) {
+        answered.sent = true;
         return;
       }
+      if (now - answered.at < 1000) return;
     }
-    if (answered.via !== "key") return;
-    if (now - answered.at > 2000) {
-      answered = { ...answered, via: "direct" };
-      info.props.sendAnswer(info.choices[answered.position]);
-      return;
-    }
-    pressKey(String(answered.position + 1));
+    answered.tries += 1;
+    answered.at = now;
+    if (answered.position < 4 && answered.tries < 3) pressKey(String(answered.position + 1));
+    else info.props.sendAnswer(info.choices[answered.position]);
+  };
+
+  // true/false from the answer buttons' own "answer sent" flag; null when it can't be found.
+  const answerSentOnPage = info => {
+    let sent = null;
+    walk(p => {
+      if (p && typeof p.onAnswer === "function" && "answerSent" in p && p.question === info.question) {
+        sent = Boolean(p.answerSent);
+        return true;
+      }
+      return false;
+    });
+    return sent;
   };
 
   const continueTick = () => {
@@ -1410,6 +1427,23 @@
     if (answer) lastPicked = { key: questionKey(info), answer: answer.trim() };
   };
 
+  // Whether the host's settings show the right answer after each question (null if unknown).
+  const correctnessShown = () => {
+    const ctx = getCtx();
+    const config = ctx && ctx.room && ctx.room.state && ctx.room.state.config;
+    return config && typeof config.showAnswerCorrectness === "boolean" ? config.showAnswerCorrectness : null;
+  };
+
+  // Learn straight from the server's reply, so the answer is kept even if a later
+  // reply (or a glitch) replaces what the page shows.
+  const handleAnswerResult = result => {
+    if (destroyed || !result || typeof result !== "object") return;
+    const list = Array.isArray(result.correctAnswers) ? result.correctAnswers : mapValues(result.correctAnswers);
+    if (!list.length) return;
+    const info = readQuestion();
+    if (info) rememberAnswer(infoId(info), String(list[0]));
+  };
+
   const recordFeedback = info => {
     const key = questionKey(info);
     const fb = info.feedback;
@@ -1418,6 +1452,9 @@
     if (lastRecorded === mark) return;
     lastRecorded = mark;
     const correct = Array.isArray(fb.correctAnswers) ? fb.correctAnswers : mapValues(fb.correctAnswers);
+    // "Incorrect" with no answers in a game that shows answers is the server's reply to a second
+    // answer for the same question, not a real result: don't mark the pick as wrong.
+    if (fb.isCorrect === false && !correct.length && correctnessShown() === true) return;
     let answer = correct.length ? String(correct[0]) : null;
     if (!answer && fb.isCorrect === true && lastPicked && lastPicked.key === key) answer = lastPicked.answer;
     if (answer) rememberAnswer(infoId(info), answer);
@@ -1738,6 +1775,11 @@
     ctx.room.onMessage("prizeSelected", handlePrize);
     ctx.room.onMessage("hackPasswordOptions", handleHackOptions);
     ctx.room.onMessage("passwordGuessResult", handleGuessResult);
+    try {
+      ctx.room.onMessage("answerResult", handleAnswerResult);
+    } catch {
+      // Older rooms without this message type: feedback on the page is still recorded.
+    }
     try {
       if (typeof ctx.room.onStateChange === "function") {
         ctx.room.onStateChange(() => {
