@@ -1,6 +1,6 @@
 # Prompt for a new chat: QuizletJS (then Kahoot)
 
-Paste everything below the line into the new chat.
+Paste everything below the line into the new chat (or tell it to read `docs/quizlet-prompt.md`).
 
 ---
 
@@ -8,11 +8,10 @@ I want to build **QuizletJS**, a client-side script for Quizlet that works like 
 
 ## Where things are
 
-- Repo: `zrosen72/Blooket` (public on GitHub), cloned at `/Users/zacharyrosen719/Documents/GitHub/Blooket`, branch `main`.
-- `BlookJS.js` (~2,700 lines) is the Blooket script. **Base QuizletJS on it**: read it first and reuse its patterns (listed below). Don't modify it.
-- `bookmarklet.js` is BlookJS URL-encoded. Build QuizletJS's own bookmarklet the same way.
-- `README.md` has a changelog. Add a QuizletJS section and a changelog entry for each change.
-- Put the new code in **`QuizletJS.js`** and **`quizlet-bookmarklet.js`** in the same repo (unless you find a good reason for a separate folder; ask me first).
+- Repo: `zrosen72/SchoolGamesJS` (private on GitHub; formerly `Blooket`), cloned at `/Users/zacharyrosen719/Documents/GitHub/Blooket`, branch `main`. One folder per game; see the root `README.md`.
+- `blooket/BlookJS.js` (~2,700 lines) is the Blooket script. **Base QuizletJS on it**: read it first and reuse its patterns (listed below). Don't modify anything in `blooket/`.
+- `blooket/README.md` is BlookJS's docs and changelog; follow the same style.
+- Put the new code in a **`quizlet/`** folder: `quizlet/QuizletJS.js`, its built `quizlet/bookmarklet.js`, and `quizlet/README.md` (features + changelog, with an entry for each change). Update the Games table in the root `README.md` when Quizlet works.
 
 ## Rules (important)
 
@@ -21,7 +20,7 @@ I want to build **QuizletJS**, a client-side script for Quizlet that works like 
 - Investigate and report what you find **before** building big features.
 - Commit to `main` when a piece is done and tested. **This machine can't push** (no GitHub sign-in, no `gh`), so tell me when to push and I'll push from GitHub Desktop.
 
-## What to reuse from BlookJS.js (read these parts)
+## What to reuse from blooket/BlookJS.js (read these parts)
 
 - **Finding the page's data through React:** `rootFiber()`, `walk()`, `readQuestion()`. They find the React root (`__reactContainer$…` on `#root`/`#__next`), then walk fibers' `memoizedProps` / hook `memoizedState` to find the component that holds the current question and its `sendAnswer`. Quizlet is also a React (Next.js) app, so the same approach should work; also check `__NEXT_DATA__` and any app/Redux store on the page.
 - **Answer memory:** `answerTable` / `rememberAnswer()` / `saveAnswers()` in localStorage, `normalize()`, and `qid()` / `infoId()` (a question id of `text #imagefile`, because Blooket sets reuse one question text with different images). `knownAnswerIndex()`, `guessIndex()` (never re-guess known-wrong choices), `wrongTable` / `rememberWrong()`.
@@ -37,10 +36,10 @@ I want to build **QuizletJS**, a client-side script for Quizlet that works like 
 ## Build the bookmarklet (every time QuizletJS.js changes)
 
 ```bash
-cd /Users/zacharyrosen719/Documents/GitHub/Blooket && python3 -c "import urllib.parse;s=open('QuizletJS.js').read();open('quizlet-bookmarklet.js','w').write('javascript:'+urllib.parse.quote('(function(){'+s+'})();',safe=\"()'*!~._-\"))"
+cd /Users/zacharyrosen719/Documents/GitHub/Blooket && python3 build.py quizlet
 ```
 
-Then check it round-trips (`urllib.parse.unquote` of everything after `javascript:` equals `(function(){` + the file + `})();`) and run `node --check QuizletJS.js`. ESLint isn't installed, and downloading it with `npx` gets blocked here.
+`build.py` finds the folder's `*JS.js` script, runs `node --check` on it, writes `quizlet/bookmarklet.js`, and checks it decodes back exactly. ESLint isn't installed, and downloading it with `npx` gets blocked here.
 
 ## Lessons from building BlookJS (save yourself the time)
 
@@ -61,7 +60,7 @@ Then check it round-trips (`urllib.parse.unquote` of everything after `javascrip
    - whether the right answer is in the browser **before** answering.
 
    Write up what you find (files, field names, evidence) before building.
-2. **Core:** `QuizletJS.js` skeleton reusing BlookJS's menu, fiber walking, answer memory, import, API and `destroy()`.
+2. **Core:** `quizlet/QuizletJS.js` skeleton reusing BlookJS's menu, fiber walking, answer memory, import, API and `destroy()`.
 3. **Set reader:** load the current set's term/definition pairs into the answer table automatically (both directions, since Learn/Test can ask term→definition or definition→term), plus an "Export answers" button that produces BlookJS-compatible `Question | Answer` lines.
 4. **Auto Answer per mode:** multiple choice, true/false, written (type the answer), and Match (pair tiles). Answer once, with Known Only, optional delay, and Auto Continue.
 5. **Quizlet Live:** only if step 1 shows the answer reaches the browser, or the set's terms are available to me publicly; otherwise learn from feedback like BlookJS.
@@ -69,7 +68,7 @@ Then check it round-trips (`urllib.parse.unquote` of everything after `javascrip
 
 ## Later: Kahoot
 
-Same approach, in a new `KahootJS.js`. In a live Kahoot game the answers are probably checked on Kahoot's server, like Blooket. Investigate what the player page receives (websocket messages) before building, and only use a quiz's answers if the quiz itself is public on Kahoot or I own it. Never guess at private APIs.
+Same approach, in a new `kahoot/` folder with `kahoot/KahootJS.js`. In a live Kahoot game the answers are probably checked on Kahoot's server, like Blooket. Investigate what the player page receives (websocket messages) before building, and only use a quiz's answers if the quiz itself is public on Kahoot or I own it. Never guess at private APIs.
 
 ## Environment notes
 
