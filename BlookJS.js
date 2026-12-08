@@ -49,14 +49,22 @@
   const lastServe = new Map();
   const ANSWER_STORE_KEY = "blookjs-answers";
   const answerTable = new Map();
+  const WRONG_STORE_KEY = "blookjs-wrong";
+  const wrongTable = new Map();
   let lastPicked = null;
   let lastRecorded = "";
   let recordTimer = null;
   try {
     const raw = window.localStorage.getItem(ANSWER_STORE_KEY);
     if (raw) Object.entries(JSON.parse(raw)).forEach(([q, a]) => answerTable.set(q, a));
-  } catch (error) {
+  } catch {
     answerTable.clear();
+  }
+  try {
+    const raw = window.localStorage.getItem(WRONG_STORE_KEY);
+    if (raw) Object.entries(JSON.parse(raw)).forEach(([q, list]) => wrongTable.set(q, new Set(list)));
+  } catch {
+    wrongTable.clear();
   }
   const armedSell = { kind: null, until: 0 };
   let lastFish = 0;
@@ -311,8 +319,9 @@
     if (now < seenQuestion.due) return;
     if (!answered || answered.key !== key) {
       const learned = knownAnswerIndex(info);
-      const position = learned >= 0 ? learned : Math.floor(Math.random() * info.choices.length);
+      const position = learned >= 0 ? learned : guessIndex(info);
       answered = { key, at: now, via: position < 4 ? "key" : "direct", position };
+      lastPicked = { key, answer: info.choices[position].trim() };
       if (position >= 4) {
         info.props.sendAnswer(info.choices[position]);
         return;
@@ -504,7 +513,7 @@
       let rules;
       try {
         rules = sheet.cssRules;
-      } catch (error) {
+      } catch {
         continue;
       }
       for (const rule of Array.from(rules || [])) {
@@ -600,7 +609,7 @@
         chunk.push([[Symbol("blookjs")], {}, r => {
           out.push(r);
         }]);
-      } catch (error) {
+      } catch {
         return;
       }
     });
@@ -618,7 +627,7 @@
         try {
           const entry = cache[id];
           fn = entry && entry.exports && entry.exports.callServer;
-        } catch (error) {
+        } catch {
           fn = null;
         }
         if (typeof fn === "function") {
@@ -631,7 +640,7 @@
         let text = "";
         try {
           text = String(factories[id]);
-        } catch (error) {
+        } catch {
           text = "";
         }
         if (text.indexOf("getServerActionDispatcher") === -1 || text.indexOf("callServer") === -1) continue;
@@ -641,7 +650,7 @@
             info.fn = mod.callServer;
             return info;
           }
-        } catch (error) {
+        } catch {
           continue;
         }
       }
@@ -669,7 +678,7 @@
     let root = null;
     try {
       root = JSON.parse(chunks["0"] || "null");
-    } catch (error) {
+    } catch {
       root = null;
     }
     const ref = root && typeof root.a === "string" ? root.a.replace(/^\$@?/, "") : "1";
@@ -702,7 +711,7 @@
     if (typeof result.message === "string") {
       try {
         data = JSON.parse(result.message);
-      } catch (error) {
+      } catch {
         data = null;
       }
     }
@@ -1034,19 +1043,54 @@
   const saveAnswers = () => {
     try {
       window.localStorage.setItem(ANSWER_STORE_KEY, JSON.stringify(Object.fromEntries(answerTable)));
-    } catch (error) {
+    } catch {
       return;
     }
   };
 
-  const rememberAnswer = (question, answer) => {
+  const saveWrong = () => {
+    try {
+      const entries = [...wrongTable].map(([q, set]) => [q, [...set]]);
+      window.localStorage.setItem(WRONG_STORE_KEY, JSON.stringify(Object.fromEntries(entries)));
+    } catch {
+      return;
+    }
+  };
+
+  const normalize = text => String(text ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+
+  const isWrong = (info, index) => {
+    const set = wrongTable.get(String(info.question.text || "").trim());
+    return Boolean(set && set.has(normalize(info.choices[index])));
+  };
+
+  const rememberWrong = (question, answer) => {
     const q = String(question || "").trim();
-    const a = String(answer || "").trim();
-    if (!q || !a || answerTable.get(q) === a) return false;
+    const a = normalize(answer);
+    if (!q || !a) return;
+    const set = wrongTable.get(q) || new Set();
+    set.add(a);
+    wrongTable.delete(q);
+    wrongTable.set(q, set);
+    while (wrongTable.size > 5000) wrongTable.delete(wrongTable.keys().next().value);
+    saveWrong();
+    if (normalize(answerTable.get(q)) === a) {
+      answerTable.delete(q);
+      saveAnswers();
+    }
+  };
+
+  const rememberAnswer = (question, answer, save = true) => {
+    const q = String(question || "").trim();
+    const a = String(answer ?? "").trim();
+    if (!q || !a) return false;
+    const wrong = wrongTable.get(q);
+    if (wrong && wrong.delete(normalize(a))) saveWrong();
+    if (answerTable.get(q) === a) return false;
     answerTable.delete(q);
     answerTable.set(q, a);
     while (answerTable.size > 5000) answerTable.delete(answerTable.keys().next().value);
-    saveAnswers();
+    if (save) saveAnswers();
     return true;
   };
 
@@ -1084,18 +1128,83 @@
   const inspectedAnswerIndex = info => {
     for (const src of answerSources(info)) {
       const idx = resolveChoice(info, src.value);
-      if (idx >= 0) return idx;
+      if (idx >= 0 && !isWrong(info, idx)) return idx;
     }
     return -1;
+  };
+
+  const storedAnswer = text => {
+    const exact = answerTable.get(String(text || "").trim());
+    if (exact) return exact;
+    const want = normalize(text);
+    if (!want) return undefined;
+    for (const [q, a] of answerTable) if (normalize(q) === want) return a;
+    return undefined;
   };
 
   const knownAnswerIndex = info => {
     const inspected = inspectedAnswerIndex(info);
     if (inspected >= 0) return inspected;
-    const known = answerTable.get(String(info.question.text || "").trim());
+    const known = storedAnswer(info.question.text);
     if (!known) return -1;
-    const want = known.toLowerCase();
-    return info.choices.findIndex(c => c.trim().toLowerCase() === want);
+    const want = normalize(known);
+    return info.choices.findIndex(c => normalize(c) === want);
+  };
+
+  const guessIndex = info => {
+    const all = info.choices.map((_, i) => i);
+    const open = all.filter(i => !isWrong(info, i));
+    const pool = open.length ? open : all;
+    return pool[Math.floor(Math.random() * pool.length)];
+  };
+
+  const parseAnswerLines = text => text.split(/\r?\n/).filter(line => line.trim()).map(line => {
+    const tab = line.lastIndexOf("\t");
+    const bar = line.lastIndexOf(" | ");
+    if (tab >= 0) return { question: line.slice(0, tab), answer: line.slice(tab + 1) };
+    if (bar >= 0) return { question: line.slice(0, bar), answer: line.slice(bar + 3) };
+    return null;
+  });
+
+  const importEntries = data => {
+    if (typeof data === "string") {
+      const text = data.trim();
+      if (!/^[[{]/.test(text)) return parseAnswerLines(text);
+      return importEntries(JSON.parse(text));
+    }
+    if (!data || typeof data !== "object") return [];
+    const list = Array.isArray(data) ? data : data.questions;
+    if (!Array.isArray(list)) {
+      return Object.entries(data).map(([question, answer]) => ({ question, answer: Array.isArray(answer) ? answer[0] : answer }));
+    }
+    return list.map(item => {
+      if (!item || typeof item !== "object") return null;
+      const question = typeof item.question === "string" ? item.question : item.text;
+      const correct = correctTextsOf(item);
+      return { question, answer: correct.length ? correct[0] : item.answer };
+    });
+  };
+
+  const importAnswers = data => {
+    let entries;
+    try {
+      entries = importEntries(data);
+    } catch (error) {
+      return { ok: false, error: "invalid JSON: " + error.message };
+    }
+    let imported = 0;
+    let unchanged = 0;
+    let skipped = 0;
+    entries.forEach(entry => {
+      const q = entry && String(entry.question ?? "").trim();
+      const a = entry && ["string", "number", "boolean"].includes(typeof entry.answer) ? String(entry.answer).trim() : "";
+      if (!q || !a) skipped += 1;
+      else if (rememberAnswer(q, a, false)) imported += 1;
+      else unchanged += 1;
+    });
+    if (imported) saveAnswers();
+    if (!imported && !unchanged) return { ok: false, error: "no question/answer pairs found", skipped };
+    return { ok: true, imported, unchanged, skipped };
   };
 
   const sniffStats = {};
@@ -1135,7 +1244,7 @@
       let values;
       try {
         values = typeof node.forEach === "function" && !Array.isArray(node) ? mapValues(node) : Object.keys(node).filter(k => !SKIP_KEYS.has(k)).map(k => node[k]);
-      } catch (error) {
+      } catch {
         continue;
       }
       for (const v of values) if (v && typeof v === "object") stack.push([v, depth + 1]);
@@ -1148,7 +1257,7 @@
     if (typeof text !== "string" || text.length < 2 || !/correct/i.test(text)) return;
     try {
       harvest(JSON.parse(text), source);
-    } catch (error) {
+    } catch {
       return;
     }
   };
@@ -1177,9 +1286,9 @@
       try {
         for (let i = 0; i < store.length; i += 1) {
           const key = store.key(i);
-          if (key !== ANSWER_STORE_KEY) harvestText(store.getItem(key), "storage");
+          if (key !== ANSWER_STORE_KEY && key !== WRONG_STORE_KEY) harvestText(store.getItem(key), "storage");
         }
-      } catch (error) {
+      } catch {
         return;
       }
     });
@@ -1190,7 +1299,7 @@
     if (!ctx || !ctx.room) return;
     try {
       harvest(plain(ctx.room.state), "game state");
-    } catch (error) {
+    } catch {
       return;
     }
     if (roomSniffed === ctx.room) return;
@@ -1199,7 +1308,7 @@
       ctx.room.onMessage("*", (type, message) => {
         if (!destroyed) harvest(typeof message === "object" ? message : { value: message }, "game messages");
       });
-    } catch (error) {
+    } catch {
       return;
     }
   };
@@ -1235,7 +1344,7 @@
         try {
           if (this.responseType === "json") harvest(this.response, "network");
           else if (this.responseType === "" || this.responseType === "text") harvestText(this.responseText, "network");
-        } catch (error) {
+        } catch {
           return;
         }
       };
@@ -1254,6 +1363,7 @@
   };
 
   const onPickEvent = event => {
+    if (menuHost && event.composedPath().includes(menuHost)) return;
     const info = readQuestion();
     if (!info || info.done) return;
     let answer = null;
@@ -1279,6 +1389,7 @@
     let answer = correct.length ? String(correct[0]) : null;
     if (!answer && fb.isCorrect === true && lastPicked && lastPicked.key === key) answer = lastPicked.answer;
     if (answer) rememberAnswer(info.question.text, answer);
+    if (fb.isCorrect === false && lastPicked && lastPicked.key === key) rememberWrong(info.question.text, lastPicked.answer);
   };
 
   const recordTick = () => {
@@ -1589,7 +1700,7 @@
           if (timers.loop) tickAuto();
         });
       }
-    } catch (error) {
+    } catch {
       return;
     }
   };
@@ -1768,9 +1879,13 @@
         };
       },
       set: (question, answer) => rememberAnswer(question, answer),
+      import: importAnswers,
+      wrong: () => Object.fromEntries([...wrongTable].map(([q, set]) => [q, [...set]])),
       clear: () => {
         answerTable.clear();
+        wrongTable.clear();
         saveAnswers();
+        saveWrong();
       },
     },
     cafe: {
@@ -1892,7 +2007,7 @@
       fontFaces.forEach(face => {
         try {
           document.fonts.delete(face);
-        } catch (error) {
+        } catch {
           return;
         }
       });
@@ -1939,6 +2054,7 @@
     .field { width: 100%; min-height: 40px; margin: 0 0 8px; padding: 8px 12px; border: 2px solid #27272a; border-radius: 8px; background: #09090b; color: #fafafa; font-size: 14px; font-weight: 700; outline: none; }
     .field::placeholder { color: #71717a; font-weight: 600; }
     .field:focus { border-color: #0bc2cf; }
+    textarea.field { resize: vertical; font-family: inherit; }
     .buttons.stack { grid-template-columns: minmax(0, 1fr); }
     .section-head { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 30px; padding: 4px 2px; background: none; border: 0; color: #fafafa; font-size: 12px; font-weight: 800; letter-spacing: 0.8px; text-transform: uppercase; cursor: pointer; }
     .chev { display: grid; place-items: center; color: #a1a1aa; transition: transform 0.15s; }
@@ -2023,7 +2139,7 @@
     const refresh = () => updaters.forEach(fn => {
       try {
         fn();
-      } catch (error) {
+      } catch {
         return;
       }
     });
@@ -2283,7 +2399,23 @@
       return input;
     };
 
-    const generalPane = el("div", "body two");
+    const importBox = el("textarea", "field");
+    importBox.rows = 4;
+    importBox.placeholder = "Question | Answer (one per line), or JSON";
+    importBox.setAttribute("aria-label", "Answers to import");
+    importBox.spellcheck = false;
+    ["keydown", "keyup", "keypress"].forEach(type => importBox.addEventListener(type, event => event.stopPropagation()));
+    const importButtons = el("div", "buttons stack");
+    importButtons.append(
+      actionButton("Import Answers", "green", () => {
+        const result = api.answers.import(importBox.value);
+        if (!result.ok) return "Not imported: " + result.error;
+        importBox.value = "";
+        return "Imported " + result.imported + " answers (" + result.unchanged + " already known, " + result.skipped + " skipped)";
+      }),
+    );
+
+    const generalPane = el("div", "body");
     generalPane.append(
       section("Automation", [
         toggleRow("Autoanswer", "Finds answers in page/network data, guesses the rest", () => gflags.random, v => api.general.autoAnswer(v)),
@@ -2300,9 +2432,15 @@
             if (!info) return { text: "-", tone: "muted" };
             return { text: info.done ? "Answered" : info.choices.length + " choices", tone: info.done ? "muted" : "good" };
           }],
+          ["Answer", () => {
+            const info = readQuestion();
+            if (!info || info.done || !info.choices.length) return { text: "-", tone: "muted" };
+            return knownAnswerIndex(info) >= 0 ? { text: "Known answer", tone: "good" } : { text: "Guessing", tone: "warn" };
+          }],
           ["Learned", () => ({ text: String(answerTable.size) })],
         ]),
       ]),
+      section("Import", [importBox, importButtons]),
     );
 
     const packInput = field("Robot Pack (Pack Name)");
@@ -2508,7 +2646,7 @@
         fontFaces.push(face);
         return face;
       }, () => null);
-    } catch (error) {
+    } catch {
       return Promise.resolve(null);
     }
   };

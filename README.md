@@ -13,6 +13,13 @@ and lobby inventory actions.
 ### Unreleased
 - Auto Answer now looks for answer keys in data the browser already has before guessing: page (React) state, network responses (fetch/XHR), game-room state and messages, and local/session storage. Anything found is added to the learned-answer table.
 - New console helpers: `BlookJS.answers.scan()`, `BlookJS.answers.sources()`, `BlookJS.answers.inspect()`.
+- Import answers yourself: paste them into the new **Import** box on the General tab, or call `BlookJS.answers.import(...)`. Accepts one `Question | Answer` (or `Question<Tab>Answer`) per line, a JSON object of `{ "question": "answer" }`, or a question-set JSON with a `questions` list (`question`/`text` plus `correctAnswers`, as text or choice index).
+- Auto Answer learns from wrong answers: a choice marked wrong is never guessed again for that question, and a right answer is learned even when the game doesn't show the answer key. Wrong choices are saved in localStorage under `blookjs-wrong`; see them with `BlookJS.answers.wrong()`. `BlookJS.answers.clear()` clears both lists.
+- Learned answers now match questions that differ only in spacing or capitalization.
+- The General tab's Status shows **Known answer** or **Guessing** for the question on screen.
+- Fixed: Auto Answer didn't record its own pick when it answered by key press, so right/wrong feedback was sometimes lost.
+- Fixed: typing in the menu could count as picking an answer.
+- Removed unused variables (`catch (error)` bindings that were never read).
 
 ### v0.14.1
 Bug Fixes:
@@ -39,8 +46,11 @@ General-purpose controls intended to work across game modes.
 
 -   **Random Answer** --- submits a randomly selected answer (answer key not stored on client anymore)
 -   **Auto Continue** --- automatically clicks the screen to continue after choosing answer (and also skips the 3 second wrong answer wait!)
--   **Status** --- displays the current game title and whether the
-    question has been answered
+-   **Status** --- displays the current game title, whether the
+    question has been answered, and whether Auto Answer knows the
+    answer or is guessing
+-   **Import** --- paste a question set's answers (`Question | Answer`
+    per line, or JSON) so Auto Answer knows them
 
 ### Lobby
 
