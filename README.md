@@ -10,6 +10,10 @@ and lobby inventory actions.
 > can break when Blooket changes its website.
 
 ## Changelog
+### Unreleased
+- Auto Answer now looks for answer keys in data the browser already has before guessing: page (React) state, network responses (fetch/XHR), game-room state and messages, and local/session storage. Anything found is added to the learned-answer table.
+- New console helpers: `BlookJS.answers.scan()`, `BlookJS.answers.sources()`, `BlookJS.answers.inspect()`.
+
 ### v0.14.1
 Bug Fixes:
 - Fixed bug where Auto Correct and Auto Answer conflict. Now you can learn answers fast instead of waiting for the dumb 3 second timer

@@ -1050,11 +1050,207 @@
     return true;
   };
 
+  const ANSWER_KEYS = /^(correctAnswers?|correct|correctIndex(es)?|correctChoices?|answerKey|solutions?|rightAnswers?|right|answer)$/i;
+
+  const resolveChoice = (info, value) => {
+    if (value === null || value === undefined) return -1;
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        const idx = resolveChoice(info, item);
+        if (idx >= 0) return idx;
+      }
+      return -1;
+    }
+    if (typeof value === "object") return resolveChoice(info, mapValues(value));
+    if (typeof value === "number" && Number.isInteger(value) && value >= 0 && value < info.choices.length) return value;
+    const text = String(value).trim().toLowerCase();
+    const idx = info.choices.findIndex(c => c.trim().toLowerCase() === text);
+    if (idx >= 0) return idx;
+    const num = Number(text);
+    return text !== "" && Number.isInteger(num) && num >= 0 && num < info.choices.length ? num : -1;
+  };
+
+  const answerSources = info => {
+    const out = [];
+    [info.question, info.props, info.props && info.props.question, info.props && info.props.game].forEach(obj => {
+      if (!obj || typeof obj !== "object") return;
+      Object.keys(obj).forEach(key => {
+        if (ANSWER_KEYS.test(key) && typeof obj[key] !== "function") out.push({ key, value: plain(obj[key]) });
+      });
+    });
+    return out;
+  };
+
+  const inspectedAnswerIndex = info => {
+    for (const src of answerSources(info)) {
+      const idx = resolveChoice(info, src.value);
+      if (idx >= 0) return idx;
+    }
+    return -1;
+  };
+
   const knownAnswerIndex = info => {
+    const inspected = inspectedAnswerIndex(info);
+    if (inspected >= 0) return inspected;
     const known = answerTable.get(String(info.question.text || "").trim());
     if (!known) return -1;
     const want = known.toLowerCase();
     return info.choices.findIndex(c => c.trim().toLowerCase() === want);
+  };
+
+  const sniffStats = {};
+  const sniffRestore = [];
+  let sniffTimer = null;
+  let roomSniffed = null;
+  const SKIP_KEYS = new Set(["children", "_owner", "return", "stateNode", "ref", "_store", "parent", "sibling", "child", "alternate", "$$typeof", "_reactInternals"]);
+
+  const correctTextsOf = node => {
+    let list = node.correctAnswers ?? node.correctAnswer ?? node.correct;
+    if (list === undefined || list === null) return [];
+    if (!Array.isArray(list)) list = typeof list === "object" ? mapValues(list) : [list];
+    const answers = Array.isArray(node.answers) ? node.answers : mapValues(node.answers);
+    return list.map(v => {
+      if (typeof v === "number" && answers[v] !== undefined && !answers.includes(v)) return String(answers[v]);
+      return v === null || v === undefined ? "" : String(v);
+    }).filter(Boolean);
+  };
+
+  const harvest = (root, source) => {
+    if (!root || typeof root !== "object") return 0;
+    const seen = new WeakSet();
+    const stack = [[root, 0]];
+    let budget = 20000;
+    let found = 0;
+    while (stack.length && budget-- > 0) {
+      const [node, depth] = stack.pop();
+      if (!node || typeof node !== "object" || seen.has(node)) continue;
+      seen.add(node);
+      if (node.nodeType || node.$$typeof || node === window) continue;
+      const text = typeof node.question === "string" ? node.question : typeof node.text === "string" ? node.text : null;
+      if (text) {
+        const correct = correctTextsOf(node);
+        if (correct.length && rememberAnswer(text, correct[0])) found += 1;
+      }
+      if (depth >= 8) continue;
+      let values;
+      try {
+        values = typeof node.forEach === "function" && !Array.isArray(node) ? mapValues(node) : Object.keys(node).filter(k => !SKIP_KEYS.has(k)).map(k => node[k]);
+      } catch (error) {
+        continue;
+      }
+      for (const v of values) if (v && typeof v === "object") stack.push([v, depth + 1]);
+    }
+    if (found) sniffStats[source] = (sniffStats[source] || 0) + found;
+    return found;
+  };
+
+  const harvestText = (text, source) => {
+    if (typeof text !== "string" || text.length < 2 || !/correct/i.test(text)) return;
+    try {
+      harvest(JSON.parse(text), source);
+    } catch (error) {
+      return;
+    }
+  };
+
+  const scanFibers = () => {
+    const start = rootFiber();
+    if (!start) return;
+    const stack = [start];
+    let count = 0;
+    while (stack.length && count++ < 30000) {
+      const fiber = stack.pop();
+      const props = fiber.memoizedProps;
+      if (props && typeof props === "object") harvest(props, "page data");
+      let hook = fiber.memoizedState;
+      for (let i = 0; hook && typeof hook === "object" && i < 40; i += 1, hook = hook.next) {
+        if (hook.memoizedState && typeof hook.memoizedState === "object") harvest(hook.memoizedState, "page data");
+      }
+      if (fiber.stateNode && fiber.stateNode.state) harvest(fiber.stateNode.state, "page data");
+      if (fiber.sibling) stack.push(fiber.sibling);
+      if (fiber.child) stack.push(fiber.child);
+    }
+  };
+
+  const scanStorage = () => {
+    [window.localStorage, window.sessionStorage].forEach(store => {
+      try {
+        for (let i = 0; i < store.length; i += 1) {
+          const key = store.key(i);
+          if (key !== ANSWER_STORE_KEY) harvestText(store.getItem(key), "storage");
+        }
+      } catch (error) {
+        return;
+      }
+    });
+  };
+
+  const sniffRoom = () => {
+    const ctx = getCtx();
+    if (!ctx || !ctx.room) return;
+    try {
+      harvest(plain(ctx.room.state), "game state");
+    } catch (error) {
+      return;
+    }
+    if (roomSniffed === ctx.room) return;
+    roomSniffed = ctx.room;
+    try {
+      ctx.room.onMessage("*", (type, message) => {
+        if (!destroyed) harvest(typeof message === "object" ? message : { value: message }, "game messages");
+      });
+    } catch (error) {
+      return;
+    }
+  };
+
+  const sniffTick = () => {
+    if (destroyed) return;
+    scanFibers();
+    sniffRoom();
+  };
+
+  const installSniffers = () => {
+    const origFetch = window.fetch;
+    if (typeof origFetch === "function") {
+      const wrapped = function (...args) {
+        const result = origFetch.apply(this, args);
+        result.then(res => {
+          if (destroyed || !res || !res.clone) return;
+          const type = (res.headers && res.headers.get("content-type")) || "";
+          if (/json|text/i.test(type)) res.clone().text().then(t => harvestText(t, "network")).catch(() => {});
+        }).catch(() => {});
+        return result;
+      };
+      window.fetch = wrapped;
+      sniffRestore.push(() => {
+        if (window.fetch === wrapped) window.fetch = origFetch;
+      });
+    }
+    const proto = window.XMLHttpRequest && window.XMLHttpRequest.prototype;
+    if (proto && typeof proto.send === "function") {
+      const origSend = proto.send;
+      const onLoad = function () {
+        if (destroyed) return;
+        try {
+          if (this.responseType === "json") harvest(this.response, "network");
+          else if (this.responseType === "" || this.responseType === "text") harvestText(this.responseText, "network");
+        } catch (error) {
+          return;
+        }
+      };
+      const wrappedSend = function (...args) {
+        this.addEventListener("load", onLoad);
+        return origSend.apply(this, args);
+      };
+      proto.send = wrappedSend;
+      sniffRestore.push(() => {
+        if (proto.send === wrappedSend) proto.send = origSend;
+      });
+    }
+    scanStorage();
+    sniffTick();
+    sniffTimer = setInterval(sniffTick, 2000);
   };
 
   const onPickEvent = event => {
@@ -1553,6 +1749,24 @@
     answers: {
       get: () => Object.fromEntries(answerTable),
       size: () => answerTable.size,
+      sources: () => ({ ...sniffStats }),
+      scan: () => {
+        const before = answerTable.size;
+        scanStorage();
+        sniffTick();
+        return { learned: answerTable.size, added: answerTable.size - before, sources: { ...sniffStats } };
+      },
+      inspect: () => {
+        const info = readQuestion();
+        if (!info) return { ok: false, error: "no question on screen" };
+        return {
+          ok: true,
+          questionKeys: Object.keys(info.question),
+          propKeys: Object.keys(info.props).filter(k => typeof info.props[k] !== "function"),
+          candidates: answerSources(info),
+          resolved: inspectedAnswerIndex(info),
+        };
+      },
       set: (question, answer) => rememberAnswer(question, answer),
       clear: () => {
         answerTable.clear();
@@ -1685,6 +1899,8 @@
       fontFaces = [];
       removeMinutesGuard();
       clearInterval(recordTimer);
+      clearInterval(sniffTimer);
+      sniffRestore.splice(0).forEach(fn => fn());
       window.removeEventListener("click", onPickEvent, true);
       window.removeEventListener("keydown", onPickEvent, true);
       if (unlimitedMinutes) setTimeLimitRemoved(false);
@@ -2070,7 +2286,7 @@
     const generalPane = el("div", "body two");
     generalPane.append(
       section("Automation", [
-        toggleRow("Autoanswer", "Uses learned answers, guesses the rest", () => gflags.random, v => api.general.autoAnswer(v)),
+        toggleRow("Autoanswer", "Finds answers in page/network data, guesses the rest", () => gflags.random, v => api.general.autoAnswer(v)),
         toggleRow("Auto Continue", "Press continue for you", () => gflags.cont, v => api.general.autoContinue(v)),
       ]),
       section("Status", [
@@ -2307,6 +2523,7 @@
     window.addEventListener("click", onPickEvent, true);
     window.addEventListener("keydown", onPickEvent, true);
     recordTimer = setInterval(recordTick, 250);
+    installSniffers();
     window.addEventListener("input", onMinutesInput, true);
     window.addEventListener("change", onMinutesInput, true);
     removeMinutesGuard = () => {
