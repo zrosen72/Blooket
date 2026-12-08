@@ -26,6 +26,8 @@ and lobby inventory actions.
 - Tested live in Gold Quest: Auto Answer learned the correct answer from every question's feedback, keyed per logo image.
 - Fixed: Auto Continue could get stuck on "Press Anywhere to Continue" after a wrong answer. Blooket ignores continue until its `incorrectTime` wait (3 seconds) is over, and Auto Continue gave up after about 2.4 seconds. It now waits out the penalty and keeps trying until the screen moves on.
 - Gold Quest: with Auto Skip or Auto Prize on, the "No Players to Interact With" screen (Take/Swap with nobody to pick) is skipped right away instead of after about 10 seconds.
+- New **Known Only** switch (General tab, or `BlookJS.general.knownOnly(true)`): Auto Answer only answers questions it has a learned or imported answer for and leaves the rest to you. It still learns from the ones you answer, and picks up answers imported while a question is on screen. The Status line shows "Not known - your turn" for those questions.
+- Checked live in Gold Quest: Blooket's server sends each question without its answer key (`showQuestion`) and only sends `correctAnswers` after you answer (`answerResult`); no other message or the room state carries it. So answers come from learning or importing; learned answers carry over between games with the same set.
 
 ### v0.14.1
 Bug Fixes:
@@ -51,6 +53,8 @@ Bug Fixes:
 General-purpose controls intended to work across game modes.
 
 -   **Random Answer** --- submits a randomly selected answer (answer key not stored on client anymore)
+-   **Known Only** --- with Autoanswer on, only answers questions it
+    already knows (learned or imported) and leaves the rest to you
 -   **Auto Continue** --- automatically continues after you answer, as soon as Blooket allows it (after a wrong answer that's once its penalty wait is over)
 -   **Status** --- displays the current game title, whether the
     question has been answered, and whether Auto Answer knows the

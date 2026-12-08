@@ -38,7 +38,7 @@
   let answerDelay = 0;
   let destroyed = false;
   const fflags = { fish: false, random: false, cont: false, reveal: false, skip: false };
-  const gflags = { random: false, cont: false };
+  const gflags = { random: false, cont: false, known: false };
   let lobbyBusy = false;
   let fakeOn = false;
   const fakeAdded = new Map();
@@ -320,7 +320,13 @@
     if (!seenQuestion || seenQuestion.key !== key) seenQuestion = { key, due: now + answerDelay };
     if (now < seenQuestion.due) return;
     if (!answered || answered.key !== key) {
+      if (seenQuestion.recheckAt && now < seenQuestion.recheckAt) return;
       const learned = knownAnswerIndex(info);
+      // Known Only: leave questions it doesn't know to the player; look again in case answers get imported.
+      if (learned < 0 && gflags.known) {
+        seenQuestion.recheckAt = now + 500;
+        return;
+      }
       const position = learned >= 0 ? learned : guessIndex(info);
       answered = { key, at: now, via: position < 4 ? "key" : "direct", position };
       lastPicked = { key, answer: info.choices[position].trim() };
@@ -1957,7 +1963,11 @@
         return setGeneralFlag("random", enabled);
       },
       autoContinue: (enabled = true) => setGeneralFlag("cont", enabled),
-      status: () => ({ random: gflags.random, cont: gflags.cont }),
+      knownOnly: (enabled = true) => {
+        gflags.known = Boolean(enabled);
+        return gflags.known;
+      },
+      status: () => ({ random: gflags.random, cont: gflags.cont, known: gflags.known }),
     },
     lobby: {
       packs: () => {
@@ -2460,7 +2470,8 @@
     const generalPane = el("div", "body");
     generalPane.append(
       section("Automation", [
-        toggleRow("Autoanswer", "Finds answers in page/network data, guesses the rest", () => gflags.random, v => api.general.autoAnswer(v)),
+        toggleRow("Autoanswer", "Answers from learned and imported answers, guesses the rest", () => gflags.random, v => api.general.autoAnswer(v)),
+        toggleRow("Known Only", "Autoanswer skips questions it doesn't know, so you answer those", () => gflags.known, v => api.general.knownOnly(v)),
         toggleRow("Auto Continue", "Press continue for you", () => gflags.cont, v => api.general.autoContinue(v)),
       ]),
       section("Status", [
@@ -2477,7 +2488,8 @@
           ["Answer", () => {
             const info = readQuestion();
             if (!info || info.done || !info.choices.length) return { text: "-", tone: "muted" };
-            return knownAnswerIndex(info) >= 0 ? { text: "Known answer", tone: "good" } : { text: "Guessing", tone: "warn" };
+            if (knownAnswerIndex(info) >= 0) return { text: "Known answer", tone: "good" };
+            return gflags.known ? { text: "Not known - your turn", tone: "muted" } : { text: "Guessing", tone: "warn" };
           }],
           ["Learned", () => ({ text: String(answerTable.size) })],
         ]),
