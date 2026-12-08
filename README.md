@@ -23,6 +23,9 @@ and lobby inventory actions.
 - Tested on a real Gold Quest game: Blooket sends one question at a time with no answer key (`text`, `answers`, `image`, `number`, `qType`), and nothing answer-shaped is in page state, game-room state, storage or network traffic. The correct answer only arrives in the feedback after you answer (`correctAnswers`), and that is where Auto Answer learns it.
 - Fixed: sets that reuse one question text (e.g. "Name that Logo!") and differ only by image shared a single learned answer. Questions with an image are now stored as `text #imagefile`; plain text is still used as a fallback, so `Question | Answer` imports keep working. `BlookJS.answers.inspect()` shows the id, plus the known answer and any choices known to be wrong.
 - Fixed: when the same question came up twice in a row, the second answer's feedback was not recorded.
+- Tested live in Gold Quest: Auto Answer learned the correct answer from every question's feedback, keyed per logo image.
+- Fixed: Auto Continue could get stuck on "Press Anywhere to Continue" after a wrong answer. Blooket ignores continue until its `incorrectTime` wait (3 seconds) is over, and Auto Continue gave up after about 2.4 seconds. It now waits out the penalty and keeps trying until the screen moves on.
+- Gold Quest: with Auto Skip or Auto Prize on, the "No Players to Interact With" screen (Take/Swap with nobody to pick) is skipped right away instead of after about 10 seconds.
 
 ### v0.14.1
 Bug Fixes:
@@ -48,7 +51,7 @@ Bug Fixes:
 General-purpose controls intended to work across game modes.
 
 -   **Random Answer** --- submits a randomly selected answer (answer key not stored on client anymore)
--   **Auto Continue** --- automatically clicks the screen to continue after choosing answer (and also skips the 3 second wrong answer wait!)
+-   **Auto Continue** --- automatically continues after you answer, as soon as Blooket allows it (after a wrong answer that's once its penalty wait is over)
 -   **Status** --- displays the current game title, whether the
     question has been answered, and whether Auto Answer knows the
     answer or is guessing
@@ -87,7 +90,8 @@ Prize information and automation for Gold Quest.
 -   **Auto Reveal** --- displays prize information on the pumpkins
 -   **Auto Skip** --- automatically skips losing outcomes and "Nothing"
     prizes
--   **Auto Prize** --- automatically selects and claims a prize
+-   **Auto Prize** --- automatically selects and claims a prize, and
+    skips the "No Players to Interact With" screen
 -   **Dual Mode** --- combines Auto Skip and Auto Prize
 -   **Status** --- shows the current stage, pending prize, and Gold
     score

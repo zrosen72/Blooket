@@ -4,6 +4,7 @@
   const CHOICE_SELECTOR = '[class*="_choiceInside_"]';
   const HACK_BUTTON_SELECTOR = '[class*="_buttonContainer_"] [class*="_button_"]';
   const PUMPKIN_SELECTOR = '[class*="_choice1_"], [class*="_choice2_"], [class*="_choice3_"]';
+  const NO_PLAYERS_SELECTOR = 'button[class*="_noPlayers_"]';
   const wrongGuesses = new Map();
   const flags = { skip: false, prize: false, random: false, cont: false };
   const timers = { attach: null, loop: null, refresh: null };
@@ -77,6 +78,7 @@
   let removeMinutesGuard = () => {};
   let distractHashAt = 0;
   let lastPress = null;
+  let lastNoPlayers = 0;
 
   const prizeTable = [
     { type: "gold", val: 10, text: "+ 10 Candy" },
@@ -345,13 +347,20 @@
       contState = null;
       return;
     }
-    const key = questionKey(info);
     recordFeedback(info);
-    if (!contState || contState.key !== key) contState = { key, sends: 0, last: 0 };
-    if (contState.sends >= 6 || now - contState.last < 400) return;
+    // Each answer gets a new feedback object, so a repeated question still gets a fresh state.
+    const fb = info.feedback;
+    const mark = fb && typeof fb === "object" ? fb : questionKey(info);
+    if (!contState || contState.mark !== mark) {
+      // After a wrong answer Blooket ignores "continue" until incorrectTime (seconds) has passed.
+      const penalty = fb && fb.isCorrect === false ? Number(fb.incorrectTime) || 0 : 0;
+      contState = { mark, readyAt: now + penalty * 1000 + 150, sends: 0, last: 0 };
+    }
+    if (now < contState.readyAt || now - contState.last < 500) return;
     contState.sends += 1;
     contState.last = now;
-    if (contState.sends === 1 && typeof info.props.sendAnswerNext === "function") {
+    // Keep trying until the screen moves on; alternate the game's own handler with a click.
+    if (contState.sends % 2 === 1 && typeof info.props.sendAnswerNext === "function") {
       info.props.sendAnswerNext();
       return;
     }
@@ -1625,9 +1634,21 @@
     }
   };
 
+  // Gold Quest's Take/Swap prize with nobody to pick shows "No Players to Interact With"
+  // and waits about 10 seconds unless its Next button is pressed.
+  const skipNoPlayers = () => {
+    const now = Date.now();
+    if (now - lastNoPlayers < 500) return;
+    const button = document.querySelector(NO_PLAYERS_SELECTOR);
+    if (!button) return;
+    lastNoPlayers = now;
+    button.click();
+  };
+
   const tickPrizes = player => {
     if (player.stage !== "prize") prizeAttempt = null;
     else autoPrizeStage(player);
+    if ((flags.skip || flags.prize) && (player.stage === "take" || player.stage === "swap")) skipNoPlayers();
     const inPrize = stageIs(player, "prize");
     if (wasPrizeStage && !inPrize) {
       cryptoFresh = false;
