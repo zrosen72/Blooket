@@ -17,6 +17,7 @@ already received.
 - Quizlet Live sends the question as a full card, so the right choice is the one with the same card id. No guessing or learning is needed.
 - Each question is answered at most once, even if the reply is slow. A wrong answer in an individual game puts you back to 0, so there are no blind retries.
 - In team games it answers only when the card is one of yours, and otherwise shows which teammate has it.
+- Tested in real Quizlet Live games, individual and team.
 
 ## Features
 
