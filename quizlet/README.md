@@ -20,6 +20,7 @@ already received.
 - New **Missed** list (Review tab): cards you or your team got wrong, with the right answer, what was picked (and by whom, in team games) and how often. Kept in your browser between games (`quizletjs-missed`, up to 300). **Copy Missed** copies them as `Question | Answer` lines; **Clear** needs a second click.
 - New **Export Answers** (Review tab): copies the whole set as `Question | Answer` lines, in the direction the game asks them. Cards without text (image only) are left out. If the browser blocks copying, the text appears in a box to copy yourself.
 - Auto Answer, Highlight, Delay and the open tab are remembered between runs (`quizletjs-settings`). If you left Auto Answer on, it starts answering as soon as you click the bookmarklet.
+- Checked in a real individual game: Auto Answer, the Scoreboard (it matched Quizlet's final scores) and the tile lookup Highlight uses. Nothing in the script slowed the page (no task over 50 ms). Not yet checked in a real game: a Missed entry, and Export with a real click.
 - New console helpers: `live.highlight()`, `live.delay()`, `live.scoreboard()`, `live.upcoming()`, `answers.export()`, `missed.list()`, `missed.export()`, `missed.clear()`.
 
 ### v0.1.0
