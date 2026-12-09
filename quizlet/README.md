@@ -12,6 +12,10 @@ already received.
 > can break when Quizlet changes its website.
 
 ## Changelog
+### v0.2.1
+- Highlight now only outlines Quizlet's own answer tiles. It no longer falls back to searching the page for the answer's text, which could outline an old tile: right after an answer, Quizlet's data already holds the next question while the old tiles are still on screen.
+- Cleanup: one helper for your team's current run, the set is read once per menu refresh instead of twice, and small duplicate helpers were merged.
+
 ### v0.2.0
 - The menu now has three tabs: **Play**, **Game** and **Review**.
 - New **Highlight** switch: outlines the right tile so you can click it yourself. Nothing is outlined when a teammate has the card or once the question is answered.

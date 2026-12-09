@@ -3,7 +3,7 @@
 (() => {
   if (window.QuizletJS && typeof window.QuizletJS.destroy === "function") window.QuizletJS.destroy();
 
-  const VERSION = "0.2.0";
+  const VERSION = "0.2.1";
   const SETTLE_MS = 150;
   const SETTINGS_KEY = "quizletjs-settings";
   const MISSED_KEY = "quizletjs-missed";
@@ -86,12 +86,16 @@
 
   const oneLine = text => String(text ?? "").replace(/\s+/g, " ").trim();
 
+  // An image-only side reads as this, and is never matched or exported.
+  const IMAGE = "[image]";
+  const hasText = text => Boolean(text) && text !== IMAGE;
+
   const cardText = (card, label) => {
     const sides = (card && card.cardSides) || [];
     const side = sides.find(s => s.label === label) || sides[label === "word" ? 0 : 1];
     const media = (side && side.media) || [];
     const text = media.map(m => m.plainText).filter(Boolean).join(" ").trim();
-    return text || (media.length ? "[image]" : "");
+    return text || (media.length ? IMAGE : "");
   };
 
   const sidesOf = options => ({
@@ -101,6 +105,11 @@
 
   // A team's streaks; a wrong answer ends one and starts the next.
   const streaksOf = team => Object.values((team && team.streak) || {}).filter(Boolean);
+
+  const currentStreak = info => {
+    const team = info.game.currentTeam;
+    return (team && team.streak && team.streak[info.game.streakNum]) || null;
+  };
 
   const playerName = (players, id) => {
     const player = Object.values(players || {}).find(p => p && String(p.id) === String(id));
@@ -174,17 +183,12 @@
     }
   };
 
-  const gameState = () => {
-    const live = liveData();
-    return live && live.gameState ? live.gameState : null;
-  };
-
   const cardMap = info => {
     const map = new Map();
     const add = card => {
       if (card && card.id !== undefined && card.id !== null) map.set(String(card.id), card);
     };
-    const gs = gameState();
+    const gs = (liveData() || {}).gameState;
     if (gs) {
       (Array.isArray(gs.cards) ? gs.cards : []).forEach(add);
       Object.values(gs.chosenCardsById || {}).forEach(add);
@@ -198,11 +202,10 @@
   };
 
   const holderName = info => {
-    const { currentTeam, streakNum, players } = info.game;
-    const streak = currentTeam && currentTeam.streak && currentTeam.streak[streakNum];
+    const streak = currentStreak(info);
     const hands = (streak && streak.cardAssignments) || {};
     const id = Object.keys(hands).find(k => hands[k].includes(info.question.id));
-    return (id && playerName(players, id)) || "A teammate";
+    return (id && playerName(info.game.players, id)) || "A teammate";
   };
 
   const submit = info => {
@@ -268,7 +271,7 @@
 
   // The next prompts in your team's current streak.
   const upcoming = info => {
-    const streak = info.game.currentTeam && info.game.currentTeam.streak && info.game.currentTeam.streak[info.game.streakNum];
+    const streak = currentStreak(info);
     const ids = ((streak && streak.prompts) || []).map(p => String(p.cardId));
     const at = ids.indexOf(String(info.question.id));
     if (at < 0) return [];
@@ -315,7 +318,7 @@
 
   // The set's cards as "Question | Answer" lines, in the direction this game asks them.
   const setExport = () => {
-    const gs = gameState();
+    const gs = (liveData() || {}).gameState;
     const info = readLive();
     const sides = sidesOf((info && info.options) || (gs && gs.options));
     let cards = gs && Array.isArray(gs.cards) ? gs.cards : [];
@@ -326,7 +329,7 @@
       if (!card || card.isDeleted) return;
       const q = oneLine(cardText(card, sides.prompt));
       const a = oneLine(cardText(card, sides.answer));
-      if (!q || !a || q === "[image]" || a === "[image]") {
+      if (!hasText(q) || !hasText(a)) {
         skipped += 1;
         return;
       }
@@ -337,7 +340,9 @@
   };
 
   // The element for each choice: Quizlet's tile components (onClick + isDisabled) under the
-  // question, in order; checked against their text, with a text search as a fallback.
+  // question, in order. Right after an answer Quizlet's data already holds the next
+  // question while the old tiles are still on screen; the text check then fails and
+  // nothing is returned, so an old tile is never outlined.
   const hostNode = fiber => {
     const stack = [fiber];
     while (stack.length) {
@@ -346,13 +351,6 @@
       if (f !== fiber && f.sibling) stack.push(f.sibling);
       if (f.child) stack.push(f.child);
     }
-    return null;
-  };
-
-  const tileByText = text => {
-    if (!text || text === "[image]") return null;
-    const root = document.getElementById("__next") || document.body;
-    for (const node of root.querySelectorAll("*")) if (oneLine(node.textContent) === text) return node;
     return null;
   };
 
@@ -368,8 +366,8 @@
       else if (f.child) stack.push(f.child);
     }
     const fits = nodes.length === texts.length
-      && nodes.every((node, i) => node && (texts[i] === "[image]" || oneLine(node.textContent).includes(texts[i])));
-    return fits ? nodes : texts.map(tileByText);
+      && nodes.every((node, i) => node && (!hasText(texts[i]) || oneLine(node.textContent).includes(texts[i])));
+    return fits ? nodes : [];
   };
 
   const setLit = node => {
@@ -787,6 +785,7 @@
     };
 
     let clearAsk = 0;
+    let shownSet = null;
     const playPane = el("div");
     playPane.append(
       section("Live", [
@@ -849,13 +848,14 @@
         ),
       ]),
       section("Set", [
+        // Rows refresh in order, so Cards reuses what Title read.
         infoList([
           ["Title", () => {
-            const title = setExport().title;
-            return title ? { text: title } : { text: "-", tone: "muted" };
+            shownSet = setExport();
+            return shownSet.title ? { text: shownSet.title } : { text: "-", tone: "muted" };
           }],
           ["Cards", () => {
-            const n = setExport().lines.length;
+            const n = shownSet ? shownSet.lines.length : 0;
             return n ? { text: String(n) } : { text: "-", tone: "muted" };
           }],
         ]),
