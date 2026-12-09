@@ -2693,7 +2693,7 @@
     const pathName = String(window.location && window.location.pathname || "");
     select(/\/(market|blooks)(\/|$)/i.test(pathName) ? "lobby"
       : /fishing/i.test(document.title) ? "fish"
-      : /crypto/i.test(document.title) ? "crypto"
+      : /crypto|cyber/i.test(document.title) ? "crypto"
       : /cafe/i.test(document.title) ? "cafe"
       : /quest/i.test(document.title) ? "quest"
       : "general");
