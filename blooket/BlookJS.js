@@ -322,7 +322,7 @@
 
   const randomAnswerTick = () => {
     const now = Date.now();
-    if (now - lastAnswerScan < 40) return;
+    if (now - lastAnswerScan < 100) return;
     lastAnswerScan = now;
     const info = readQuestion();
     if (!info) {
@@ -1273,12 +1273,6 @@
     return { ok: true, imported, unchanged, skipped };
   };
 
-  const sniffStats = {};
-  const sniffRestore = [];
-  let sniffTimer = null;
-  let roomSniffed = null;
-  const SKIP_KEYS = new Set(["children", "_owner", "return", "stateNode", "ref", "_store", "parent", "sibling", "child", "alternate", "$$typeof", "_reactInternals"]);
-
   const correctTextsOf = node => {
     let list = node.correctAnswers ?? node.correctAnswer ?? node.correct;
     if (list === undefined || list === null) return [];
@@ -1288,144 +1282,6 @@
       if (typeof v === "number" && answers[v] !== undefined && !answers.includes(v)) return String(answers[v]);
       return v === null || v === undefined ? "" : String(v);
     }).filter(Boolean);
-  };
-
-  const harvest = (root, source) => {
-    if (!root || typeof root !== "object") return 0;
-    const seen = new WeakSet();
-    const stack = [[root, 0]];
-    let budget = 20000;
-    let found = 0;
-    while (stack.length && budget-- > 0) {
-      const [node, depth] = stack.pop();
-      if (!node || typeof node !== "object" || seen.has(node)) continue;
-      seen.add(node);
-      if (node.nodeType || node.$$typeof || node === window) continue;
-      const text = typeof node.question === "string" ? node.question : typeof node.text === "string" ? node.text : null;
-      if (text) {
-        const correct = correctTextsOf(node);
-        if (correct.length && rememberAnswer(qid(text, node.image), correct[0])) found += 1;
-      }
-      if (depth >= 8) continue;
-      let values;
-      try {
-        values = typeof node.forEach === "function" && !Array.isArray(node) ? mapValues(node) : Object.keys(node).filter(k => !SKIP_KEYS.has(k)).map(k => node[k]);
-      } catch {
-        continue;
-      }
-      for (const v of values) if (v && typeof v === "object") stack.push([v, depth + 1]);
-    }
-    if (found) sniffStats[source] = (sniffStats[source] || 0) + found;
-    return found;
-  };
-
-  const harvestText = (text, source) => {
-    if (typeof text !== "string" || text.length < 2 || !/correct/i.test(text)) return;
-    try {
-      harvest(JSON.parse(text), source);
-    } catch {
-      return;
-    }
-  };
-
-  const scanFibers = () => {
-    const start = rootFiber();
-    if (!start) return;
-    const stack = [start];
-    let count = 0;
-    while (stack.length && count++ < 30000) {
-      const fiber = stack.pop();
-      const props = fiber.memoizedProps;
-      if (props && typeof props === "object") harvest(props, "page data");
-      let hook = fiber.memoizedState;
-      for (let i = 0; hook && typeof hook === "object" && i < 40; i += 1, hook = hook.next) {
-        if (hook.memoizedState && typeof hook.memoizedState === "object") harvest(hook.memoizedState, "page data");
-      }
-      if (fiber.stateNode && fiber.stateNode.state) harvest(fiber.stateNode.state, "page data");
-      if (fiber.sibling) stack.push(fiber.sibling);
-      if (fiber.child) stack.push(fiber.child);
-    }
-  };
-
-  const scanStorage = () => {
-    [window.localStorage, window.sessionStorage].forEach(store => {
-      try {
-        for (let i = 0; i < store.length; i += 1) {
-          const key = store.key(i);
-          if (key !== ANSWER_STORE_KEY && key !== WRONG_STORE_KEY) harvestText(store.getItem(key), "storage");
-        }
-      } catch {
-        return;
-      }
-    });
-  };
-
-  const sniffRoom = () => {
-    const ctx = getCtx();
-    if (!ctx || !ctx.room) return;
-    try {
-      harvest(plain(ctx.room.state), "game state");
-    } catch {
-      return;
-    }
-    if (roomSniffed === ctx.room) return;
-    roomSniffed = ctx.room;
-    try {
-      ctx.room.onMessage("*", (type, message) => {
-        if (!destroyed) harvest(typeof message === "object" ? message : { value: message }, "game messages");
-      });
-    } catch {
-      return;
-    }
-  };
-
-  const sniffTick = () => {
-    if (destroyed) return;
-    scanFibers();
-    sniffRoom();
-  };
-
-  const installSniffers = () => {
-    const origFetch = window.fetch;
-    if (typeof origFetch === "function") {
-      const wrapped = function (...args) {
-        const result = origFetch.apply(this, args);
-        result.then(res => {
-          if (destroyed || !res || !res.clone) return;
-          const type = (res.headers && res.headers.get("content-type")) || "";
-          if (/json|text/i.test(type)) res.clone().text().then(t => harvestText(t, "network")).catch(() => {});
-        }).catch(() => {});
-        return result;
-      };
-      window.fetch = wrapped;
-      sniffRestore.push(() => {
-        if (window.fetch === wrapped) window.fetch = origFetch;
-      });
-    }
-    const proto = window.XMLHttpRequest && window.XMLHttpRequest.prototype;
-    if (proto && typeof proto.send === "function") {
-      const origSend = proto.send;
-      const onLoad = function () {
-        if (destroyed) return;
-        try {
-          if (this.responseType === "json") harvest(this.response, "network");
-          else if (this.responseType === "" || this.responseType === "text") harvestText(this.responseText, "network");
-        } catch {
-          return;
-        }
-      };
-      const wrappedSend = function (...args) {
-        this.addEventListener("load", onLoad);
-        return origSend.apply(this, args);
-      };
-      proto.send = wrappedSend;
-      sniffRestore.push(() => {
-        if (proto.send === wrappedSend) proto.send = origSend;
-      });
-    }
-    scanStorage();
-    sniffTick();
-    sniffTimer = setInterval(sniffTick, 2000);
   };
 
   const onPickEvent = event => {
@@ -1818,7 +1674,12 @@
     if (cflags.hack) autoHackStage(player);
   };
 
+  // Runs every 50 ms and on every game update, but at most once per 40 ms.
+  let lastTickAt = 0;
   const tickAuto = () => {
+    const now = Date.now();
+    if (now - lastTickAt < 40) return;
+    lastTickAt = now;
     const player = me();
     if (player) tickPrizes(player);
     if (player && (kflags.serve || kflags.ask)) tickCafe(player);
@@ -1840,7 +1701,7 @@
     }
     if (!flags.cont && !cflags.cont && !fflags.cont && !gflags.cont) contState = null;
     if (!fflags.fish) lastPress = null;
-    if (needed && !timers.loop) timers.loop = setInterval(tickAuto, 25);
+    if (needed && !timers.loop) timers.loop = setInterval(tickAuto, 50);
     if (!needed && timers.loop) {
       clearInterval(timers.loop);
       timers.loop = null;
@@ -2078,13 +1939,6 @@
     answers: {
       get: () => Object.fromEntries(answerTable),
       size: () => answerTable.size,
-      sources: () => ({ ...sniffStats }),
-      scan: () => {
-        const before = answerTable.size;
-        scanStorage();
-        sniffTick();
-        return { learned: answerTable.size, added: answerTable.size - before, sources: { ...sniffStats } };
-      },
       inspect: () => {
         const info = readQuestion();
         if (!info) return { ok: false, error: "no question on screen" };
@@ -2240,8 +2094,6 @@
       fontFaces = [];
       removeMinutesGuard();
       clearInterval(recordTimer);
-      clearInterval(sniffTimer);
-      sniffRestore.splice(0).forEach(fn => fn());
       window.removeEventListener("click", onPickEvent, true);
       window.removeEventListener("keydown", onPickEvent, true);
       if (unlimitedMinutes) setTimeLimitRemoved(false);
@@ -2899,7 +2751,6 @@
     window.addEventListener("click", onPickEvent, true);
     window.addEventListener("keydown", onPickEvent, true);
     recordTimer = setInterval(recordTick, 250);
-    installSniffers();
     window.addEventListener("input", onMinutesInput, true);
     window.addEventListener("change", onMinutesInput, true);
     removeMinutesGuard = () => {
