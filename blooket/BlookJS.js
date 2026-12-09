@@ -6,6 +6,10 @@
   const PUMPKIN_SELECTOR = '[class*="_choice1_"], [class*="_choice2_"], [class*="_choice3_"]';
   const NO_PLAYERS_SELECTOR = 'button[class*="_noPlayers_"]';
   const wrongGuesses = new Map();
+  // Per player: the passwords that were in every option set offered against them (their real
+  // password is always one of the options), and their password once a guess was right.
+  const passwordCandidates = new Map();
+  const knownPasswords = new Map();
   const flags = { skip: false, prize: false, random: false, cont: false, target: false };
   const timers = { attach: null, loop: null, refresh: null };
   let observer = null;
@@ -1870,10 +1874,18 @@
     if (destroyed) return;
     lastHackOptions = options;
     lastHackOptionsAt = Date.now();
+    const target = options && options.targetPlayerName;
+    const ids = options && Array.isArray(options.passwordIndexes) ? options.passwordIndexes : [];
+    if (!target || !ids.length) return;
+    const before = passwordCandidates.get(target);
+    const common = before ? ids.filter(i => before.has(i)) : ids;
+    // Nothing in common means a different player with the same name, or a new game: start over.
+    passwordCandidates.set(target, new Set(common.length ? common : ids));
   };
 
   const handleGuessResult = result => {
     if (destroyed) return;
+    if (lastGuess && result && result.correct === true) knownPasswords.set(lastGuess.target, lastGuess.index);
     if (lastGuess && result && result.correct === false && !result.interrupted) {
       const known = wrongGuesses.get(lastGuess.target) || new Set();
       known.add(lastGuess.index);
@@ -1980,9 +1992,17 @@
           if (!lastHackOptions) return null;
           const target = lastHackOptions.targetPlayerName;
           const wrong = wrongGuesses.get(target) || new Set();
+          const candidates = passwordCandidates.get(target) || new Set();
+          const known = knownPasswords.get(target);
+          const open = lastHackOptions.passwordIndexes.filter(i => !wrong.has(i));
+          // Best guesses first: their known password, then ones offered in every hack on them.
+          const rank = i => (i === known ? 0 : candidates.has(i) ? 1 : 2);
+          const remaining = open.map((i, at) => ({ i, at })).sort((a, b) => rank(a.i) - rank(b.i) || a.at - b.at).map(x => x.i);
           return {
             target,
-            remaining: lastHackOptions.passwordIndexes.filter(i => !wrong.has(i)),
+            remaining,
+            likely: remaining.filter(i => rank(i) < 2),
+            known: known === undefined ? null : known,
             eliminated: [...wrong],
           };
         },
@@ -2781,9 +2801,9 @@
     const pathName = String(window.location && window.location.pathname || "");
     select(/\/(market|blooks)(\/|$)/i.test(pathName) ? "lobby"
       : /fishing/i.test(document.title) ? "fish"
-      : /crypto|cyber/i.test(document.title) ? "crypto"
+      : /crypto|cyber/i.test(document.title) || /^cyber\./i.test(window.location.hostname) ? "crypto"
       : /cafe/i.test(document.title) ? "cafe"
-      : /quest/i.test(document.title) ? "quest"
+      : /quest/i.test(document.title) || /^gold\./i.test(window.location.hostname) ? "quest"
       : "general");
 
     const content = el("div", "content");
