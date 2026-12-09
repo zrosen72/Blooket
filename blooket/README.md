@@ -13,6 +13,7 @@ and lobby inventory actions.
 
 ## Changelog
 ### Unreleased
+- Auto Hack now hacks everyone by default: it no longer skips targets with less than 40% of your Crypto. To skip poor targets again, give a share, for example `BlookJS.crypto.autoHack(true, 40)`; `BlookJS.crypto.autoHack(true, 0)` goes back to hacking everyone.
 - New **Auto Hack** switch (Crypto Hack tab, or `BlookJS.crypto.autoHack(true)`): when you hack someone, it guesses a password for you, never one already known to be wrong for that player. If the target has less than 40% of your Crypto, it leaves the hack without guessing instead (change the share with `BlookJS.crypto.autoHack(true, 25)` for 25%). It leaves the way the page does when there is nobody to hack; if Blooket doesn't let it leave after 3 tries, it guesses instead. Cyber Hack picks the target only after you claim the Hack prize, so this can't decide before claiming. Status shows the last hack (target, their Crypto, guessed or skipped); `BlookJS.crypto.lastHack()` returns it.
 - New **Close Hacked** switch (Crypto Hack tab, or `BlookJS.crypto.closeHacked(true)`): closes the "you got hacked" pop-up as soon as it appears, the same way its own button does. Blooket won't let you claim a prize while it's open, so this also keeps Auto Prize going.
 - Auto Hack guesses smarter: a player's real password is in every set of options offered when hacking them, so it first guesses passwords that were in every set so far, and once a guess is right it uses that password every time after. `BlookJS.crypto.hack.hints()` shows `likely` and `known`.
@@ -125,8 +126,7 @@ Prize and hack-stage helpers for Crypto Hack.
 -   **Auto Reveal** --- displays prize information on the boxes
 -   **Auto Skip** --- automatically skips configured prize types
 -   **Auto Prize** --- automatically claims prizes
--   **Auto Hack** --- guesses hack passwords for you; leaves the hack
-    when the target has less than 40% of your Crypto
+-   **Auto Hack** --- guesses hack passwords for you on every hack
 -   **Close Hacked** --- closes the pop-up when you get hacked
 -   **Dual Mode** --- combines Auto Skip and Auto Prize
 -   **Status** --- shows the stage, prize, Crypto score, hack target,

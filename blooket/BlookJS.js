@@ -42,8 +42,9 @@
   let removeHackClick = () => {};
   let cryptoSkipTypes = [];
   const cflags = { skip: false, prize: false, random: false, cont: false, hack: false, close: false };
-  // Auto Hack leaves a hack without guessing when the target has less than this share of your Crypto.
-  let hackMinShare = 0.4;
+  // Auto Hack leaves a hack without guessing when the target has less than this share of your
+  // Crypto. 0 (the default) hacks everyone.
+  let hackMinShare = 0;
   const GUESS_WAIT = 4500;
   let answered = null;
   let seenQuestion = null;
@@ -2537,7 +2538,7 @@
         toggleRow("Auto Reveal", "Show prize on the boxes", () => auto, v => api.crypto.autoReveal(v)),
         toggleRow("Auto Skip", "Skip Nothing prizes", () => cflags.skip, v => api.crypto.autoSkip(v)),
         toggleRow("Auto Prize", "Claim prizes automatically", () => cflags.prize, v => api.crypto.autoPrize(v)),
-        toggleRow("Auto Hack", "Guess; skip targets under 40% of you", () => cflags.hack, v => api.crypto.autoHack(v)),
+        toggleRow("Auto Hack", "Guess every hack password for you", () => cflags.hack, v => api.crypto.autoHack(v)),
         toggleRow("Close Hacked", "Close the pop-up when hacked", () => cflags.close, v => api.crypto.closeHacked(v)),
       ]),
       section("Status", [
