@@ -15,7 +15,7 @@ browser console.
 |---|---|---|---|
 | Blooket | [`blooket/BlookJS.js`](blooket/BlookJS.js) | Working | [blooket/README.md](blooket/README.md) |
 | Quizlet | [`quizlet/QuizletJS.js`](quizlet/QuizletJS.js) | In progress (Quizlet Live) | [quizlet/README.md](quizlet/README.md) |
-| Kahoot | `kahoot/` | Planned | |
+| Kahoot | `kahoot/` | Planned | [docs/kahoot-prompt.md](docs/kahoot-prompt.md) |
 
 ## Layout
 

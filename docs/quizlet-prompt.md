@@ -68,6 +68,8 @@ cd /Users/zacharyrosen719/Documents/GitHub/Blooket && python3 build.py quizlet
 
 ## Later: Kahoot
 
+Now has its own prompt: `docs/kahoot-prompt.md`.
+
 Same approach, in a new `kahoot/` folder with `kahoot/KahootJS.js`. In a live Kahoot game the answers are probably checked on Kahoot's server, like Blooket. Investigate what the player page receives (websocket messages) before building, and only use a quiz's answers if the quiz itself is public on Kahoot or I own it. Never guess at private APIs.
 
 ## Environment notes
