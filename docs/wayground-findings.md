@@ -71,8 +71,36 @@ id: `gameData.quizId` is empty. `quizVersionId` and the game URL's last part
 are encrypted-looking strings; neither was decoded. The quiz's own page has not
 been opened, so whether it shows answers is unknown.
 
+## Self-paced game
+
+A second game from the same quiz, recorded the same day: `mirror: false`,
+`timer: "off"`, `redemption: "yes"`, `powerups: "yes"`,
+`studentLeaderboard: true`. 8 questions answered (all wrong on purpose or by
+chance) before the host ended it. The recorder was installed after joining,
+so the join response was missed; the store again had `answer: -1` for all 16.
+
+- Same page, same Pinia stores, same `.option[data-cy="option-N"]` elements
+  and `.click()` to answer.
+- Answers go to `POST /_gameapi/main/public/v1/games/<roomHash>/proceed`
+  instead of `/play-api/v4/proceedGame`. Same request body. The reply is
+  wrapped: `{success, data: {response, question, player, leaderboard, ...}}`.
+  `data.question.structure.answer` is the right index; `data.response.result`
+  is `"INCORRECT"` / `"CORRECT"`.
+- `list[id].answer` changed from `-1` to the right index about 0.1 s after the
+  click, as in the live game.
+- The result shows about 2 s, then the next question appears with no click.
+- After the 8th answer a full-screen **Redemption Question** screen appeared
+  ("Reattempt a question you got wrong... choose wisely") with three cards to
+  pick from. It needs a click; `gameQuestions.currentId` was `""` during it.
+  It was not clicked (the game ended), so the redemption attempt itself was
+  not seen.
+- `POST .../replace-powerups` was called once; `powerup.list` holds the
+  player's power-ups (`name`, `status`), e.g. `glitch`, `streak-booster`,
+  `double-jeopardy`. None were used.
+- After the game, `rejoin` again had answers only for answered questions.
+
 ## Not checked yet
 
-Self-paced Classic, Team, assigned / homework, practice, `showAnswers` off,
-redemption, power-ups (enabled but none appeared), memes, and any question type
-other than multiple choice.
+Team, assigned / homework, practice, `showAnswers` off, the redemption attempt
+itself, using power-ups, memes, and any question type other than multiple
+choice.
