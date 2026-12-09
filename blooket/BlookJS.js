@@ -6,7 +6,7 @@
   const PUMPKIN_SELECTOR = '[class*="_choice1_"], [class*="_choice2_"], [class*="_choice3_"]';
   const NO_PLAYERS_SELECTOR = 'button[class*="_noPlayers_"]';
   const wrongGuesses = new Map();
-  const flags = { skip: false, prize: false, random: false, cont: false };
+  const flags = { skip: false, prize: false, random: false, cont: false, target: false };
   const timers = { attach: null, loop: null, refresh: null };
   let observer = null;
   let menuHost = null;
@@ -79,6 +79,9 @@
   let distractHashAt = 0;
   let lastPress = null;
   let lastNoPlayers = 0;
+  // Target Richest: the Take/Swap pick in progress, so it is sent once per screen.
+  let targetAttempt = null;
+  let lastTarget = null;
 
   const prizeTable = [
     { type: "gold", val: 10, text: "+ 10 Candy" },
@@ -1688,10 +1691,43 @@
     button.click();
   };
 
+  // The other connected players Blooket's own Take/Swap screen lists, richest first.
+  const questTargets = () => {
+    const ctx = getCtx();
+    const self = me();
+    const out = [];
+    if (!ctx) return out;
+    ctx.room.state.players.forEach(p => {
+      if (p && p.sessionId && (!self || p.userID !== self.userID)) {
+        out.push({ userId: p.userID, name: p.name, blook: p.blook, score: Number(p.score) || 0 });
+      }
+    });
+    return out.sort((a, b) => b.score - a.score);
+  };
+
+  // Take/Swap: pick whoever has the most gold. Sent once; sent again (to whoever is richest
+  // then) only if the screen is still up 1.5 seconds later, at most 3 times.
+  const autoTargetStage = player => {
+    const now = Date.now();
+    if (targetAttempt && targetAttempt.stage === player.stage) {
+      if (now - targetAttempt.at < 1500 || targetAttempt.sends >= 3) return;
+    }
+    const richest = questTargets()[0];
+    if (!richest) return;
+    const sends = targetAttempt && targetAttempt.stage === player.stage ? targetAttempt.sends + 1 : 1;
+    if (send("swapOrTake", { targetUserId: richest.userId })) {
+      targetAttempt = { stage: player.stage, at: now, sends, target: richest };
+      lastTarget = { stage: player.stage, name: richest.name, score: richest.score, at: now };
+    }
+  };
+
   const tickPrizes = player => {
     if (player.stage !== "prize") prizeAttempt = null;
     else autoPrizeStage(player);
-    if ((flags.skip || flags.prize) && (player.stage === "take" || player.stage === "swap")) skipNoPlayers();
+    const choosing = player.stage === "take" || player.stage === "swap";
+    if (!choosing) targetAttempt = null;
+    else if (flags.target) autoTargetStage(player);
+    if ((flags.skip || flags.prize || flags.target) && choosing) skipNoPlayers();
     const inPrize = stageIs(player, "prize");
     if (wasPrizeStage && !inPrize) {
       cryptoFresh = false;
@@ -1713,7 +1749,7 @@
   };
 
   const syncLoop = () => {
-    const needed = flags.skip || flags.prize || flags.random || flags.cont
+    const needed = flags.skip || flags.prize || flags.random || flags.cont || flags.target
       || cflags.skip || cflags.prize || cflags.random || cflags.cont
       || fflags.fish || fflags.random || fflags.cont || fflags.reveal || fflags.skip
       || gflags.random || gflags.cont || kflags.serve || kflags.ask;
@@ -1791,7 +1827,7 @@
     }
   };
 
-  const questStatus = () => ({ reveal: questAuto, skip: flags.skip, prize: flags.prize, random: flags.random, cont: flags.cont });
+  const questStatus = () => ({ reveal: questAuto, skip: flags.skip, prize: flags.prize, random: flags.random, cont: flags.cont, target: flags.target });
 
   const setQuestReveal = enabled => {
     questAuto = Boolean(enabled);
@@ -1929,18 +1965,10 @@
       },
       getSelf: () => plain(me()),
       getPlayers: allPlayers,
-      targets: () => {
-        const ctx = getCtx();
-        const self = me();
-        const out = [];
-        if (!ctx) return out;
-        ctx.room.state.players.forEach(p => {
-          if (p.sessionId && (!self || p.userID !== self.userID)) {
-            out.push({ userId: p.userID, name: p.name, blook: p.blook, score: p.score });
-          }
-        });
-        return out;
-      },
+      targets: questTargets,
+      richest: () => questTargets()[0] || null,
+      targetRichest: (enabled = true) => setFlag("target", enabled),
+      lastTarget: () => lastTarget,
       pickTarget: userId => send("swapOrTake", { targetUserId: userId }),
     },
     answers: {
@@ -2356,6 +2384,7 @@
         toggleRow("Auto Reveal", "Show prize on the pumpkins", () => questAuto, v => api.quest.autoReveal(v)),
         toggleRow("Auto Skip", "Skip losses and Nothing", () => flags.skip, v => api.quest.autoSkip(v)),
         toggleRow("Auto Prize", "Pick first pumpkin and claim", () => flags.prize, v => api.quest.autoPrize(v)),
+        toggleRow("Target Richest", "Take/Swap with the most gold", () => flags.target, v => api.quest.targetRichest(v)),
       ]),
       section("Status", [
         infoList([
@@ -2367,6 +2396,10 @@
           ["Gold", () => {
             const gold = api.quest.getGold();
             return { text: gold === null || gold === undefined ? "-" : String(gold) };
+          }],
+          ["Richest", () => {
+            const top = api.quest.richest();
+            return top ? { text: oneLine(top.name) + " (" + top.score + ")" } : { text: "-", tone: "muted" };
           }],
         ]),
       ]),

@@ -13,6 +13,7 @@ and lobby inventory actions.
 
 ## Changelog
 ### Unreleased
+- New **Target Richest** switch (Gold Quest tab, or `BlookJS.quest.targetRichest(true)`): on a Take or Swap prize it picks whoever has the most gold. It only picks from the players Blooket itself lists (still connected, not you), sends the pick once, and tries again, at the richest player at that moment, only if the screen is still up 1.5 seconds later (at most 3 times). A Swap is always with the richest, even if they have less than you: Blooket doesn't let you skip it, and the richest is still the best of the choices. Status now shows the richest player; `BlookJS.quest.richest()` and `BlookJS.quest.lastTarget()` return it from the console. Tested on a fake Gold Quest page; not yet in a real game.
 - Moved into the `blooket/` folder of the SchoolGamesJS repo (renamed from `Blooket`). The bookmarklet is now `blooket/bookmarklet.js`, built with `build.py`.
 - Auto Answer now looks for answer keys in data the browser already has before guessing: page (React) state, network responses (fetch/XHR), game-room state and messages, and local/session storage. Anything found is added to the learned-answer table.
 - New console helpers: `BlookJS.answers.scan()`, `BlookJS.answers.sources()`, `BlookJS.answers.inspect()`.
@@ -101,6 +102,8 @@ Prize information and automation for Gold Quest.
 -   **Auto Prize** --- automatically selects and claims a prize, and
     skips the "No Players to Interact With" screen
 -   **Dual Mode** --- combines Auto Skip and Auto Prize
+-   **Target Richest** --- on Take or Swap, picks the player with the
+    most gold
 -   **Status** --- shows the current stage, pending prize, and Gold
     score
 
