@@ -25,10 +25,21 @@
   let prizeAttempt = null;
   let cryptoAttempt = null;
   let cryptoFresh = false;
+  // Auto Hack: hack-option messages already acted on, the current decision, and the last result.
+  const hackHandled = new WeakSet();
+  let hackAttempt = null;
+  let lastHack = null;
+  // When the last hack-option message arrived, and when you were last seen outside a hack,
+  // so options left over from an earlier hack are never acted on.
+  let lastHackOptionsAt = 0;
+  let lastOutsideHackAt = 0;
+  let lastCloseAt = 0;
   let wasPrizeStage = false;
   let removeHackClick = () => {};
   let cryptoSkipTypes = [];
-  const cflags = { skip: false, prize: false, random: false, cont: false };
+  const cflags = { skip: false, prize: false, random: false, cont: false, hack: false, close: false };
+  // Auto Hack leaves a hack without guessing when the target has less than this share of your Crypto.
+  let hackMinShare = 0.4;
   const GUESS_WAIT = 4500;
   let answered = null;
   let seenQuestion = null;
@@ -1721,6 +1732,69 @@
     }
   };
 
+  // Close Hacked: the "you got hacked" pop-up is closed the way its own button does it.
+  const closeHackedPopup = player => {
+    if (!player.defensiveHackType || !(Number(player.defensiveHackAmount) > 0)) return;
+    const now = Date.now();
+    if (now - lastCloseAt < 1500) return;
+    lastCloseAt = now;
+    send("completeDefensiveHack", {});
+  };
+
+  const hackTargetPlayer = name => {
+    const ctx = getCtx();
+    const self = me();
+    let found = null;
+    if (!ctx || !name) return null;
+    ctx.room.state.players.forEach(p => {
+      if (!found && p && p.name === name && (!self || p !== self)) found = p;
+    });
+    return found;
+  };
+
+  // Auto Hack: once per hack, either guess (skipping passwords known to be wrong for that
+  // player) or, when the target has less than hackMinShare of your Crypto, leave the hack
+  // the way the page does when there is nobody to hack. If leaving doesn't work after
+  // 3 tries, it guesses instead.
+  const autoHackStage = player => {
+    const options = lastHackOptions;
+    const now = Date.now();
+    if (!stageIs(player, "hack")) {
+      lastOutsideHackAt = now;
+      hackAttempt = null;
+      return;
+    }
+    if (!options || lastHackOptionsAt < lastOutsideHackAt) return;
+    if (!options.targetPlayerName || !options.passwordIndexes || !options.passwordIndexes.length) return;
+    if (hackAttempt && hackAttempt.options === options) {
+      if (hackAttempt.action !== "leave" || now - hackAttempt.at < 1500) return;
+      if (hackAttempt.sends < 3) {
+        hackAttempt.at = now;
+        hackAttempt.sends += 1;
+        send("playerGetNewQuestion", {});
+        return;
+      }
+      hackAttempt.action = "guess";
+      lastHack = { ...lastHack, action: "guessed (could not leave)" };
+      guessPassword();
+      return;
+    }
+    if (hackHandled.has(options)) return;
+    hackHandled.add(options);
+    const mine = Number(player.score) || 0;
+    const target = hackTargetPlayer(options.targetPlayerName);
+    const theirs = target ? Number(target.score) || 0 : null;
+    const poor = theirs !== null && mine > 0 && theirs < mine * hackMinShare;
+    lastHack = { target: options.targetPlayerName, theirs, mine, action: poor ? "skipped" : "guessed", at: now };
+    if (poor) {
+      hackAttempt = { options, action: "leave", at: now, sends: 1 };
+      send("playerGetNewQuestion", {});
+    } else {
+      hackAttempt = { options, action: "guess", at: now, sends: 1 };
+      guessPassword();
+    }
+  };
+
   const tickPrizes = player => {
     if (player.stage !== "prize") prizeAttempt = null;
     else autoPrizeStage(player);
@@ -1735,6 +1809,8 @@
     }
     wasPrizeStage = inPrize;
     if (inPrize) autoCryptoStage(player);
+    if (cflags.close) closeHackedPopup(player);
+    if (cflags.hack) autoHackStage(player);
   };
 
   const tickAuto = () => {
@@ -1750,7 +1826,7 @@
 
   const syncLoop = () => {
     const needed = flags.skip || flags.prize || flags.random || flags.cont || flags.target
-      || cflags.skip || cflags.prize || cflags.random || cflags.cont
+      || cflags.skip || cflags.prize || cflags.random || cflags.cont || cflags.hack || cflags.close
       || fflags.fish || fflags.random || fflags.cont || fflags.reveal || fflags.skip
       || gflags.random || gflags.cont || kflags.serve || kflags.ask;
     if (!flags.random && !cflags.random && !fflags.random && !gflags.random) {
@@ -1780,7 +1856,7 @@
     return cflags[name];
   };
 
-  const cryptoStatus = () => ({ reveal: auto, skip: cflags.skip, prize: cflags.prize, random: cflags.random, cont: cflags.cont });
+  const cryptoStatus = () => ({ reveal: auto, skip: cflags.skip, prize: cflags.prize, random: cflags.random, cont: cflags.cont, hack: cflags.hack, close: cflags.close, hackMinPercent: Math.round(hackMinShare * 100) });
 
   const handlePrize = prize => {
     if (destroyed) return;
@@ -1793,6 +1869,7 @@
   const handleHackOptions = options => {
     if (destroyed) return;
     lastHackOptions = options;
+    lastHackOptionsAt = Date.now();
   };
 
   const handleGuessResult = result => {
@@ -1869,6 +1946,12 @@
         return setCryptoFlag("random", enabled);
       },
       autoContinue: (enabled = true) => setCryptoFlag("cont", enabled),
+      autoHack: (enabled = true, minPercent) => {
+        if (typeof minPercent === "number" && minPercent >= 0) hackMinShare = minPercent / 100;
+        return setCryptoFlag("hack", enabled);
+      },
+      closeHacked: (enabled = true) => setCryptoFlag("close", enabled),
+      lastHack: () => lastHack,
       dualMode: (enabled = true) => {
         const on = Boolean(enabled);
         cflags.skip = on;
@@ -2434,6 +2517,8 @@
         toggleRow("Auto Reveal", "Show prize on the boxes", () => auto, v => api.crypto.autoReveal(v)),
         toggleRow("Auto Skip", "Skip Nothing prizes", () => cflags.skip, v => api.crypto.autoSkip(v)),
         toggleRow("Auto Prize", "Claim prizes automatically", () => cflags.prize, v => api.crypto.autoPrize(v)),
+        toggleRow("Auto Hack", "Guess; skip targets under 40% of you", () => cflags.hack, v => api.crypto.autoHack(v)),
+        toggleRow("Close Hacked", "Close the pop-up when hacked", () => cflags.close, v => api.crypto.closeHacked(v)),
       ]),
       section("Status", [
         infoList([
@@ -2446,6 +2531,9 @@
             return { text: score === null || score === undefined ? "-" : String(score) };
           }],
           ["Hack target", () => ({ text: lastHackOptions ? lastHackOptions.targetPlayerName : "-" })],
+          ["Last hack", () => (lastHack
+            ? { text: oneLine(lastHack.target) + " (" + (lastHack.theirs === null ? "?" : lastHack.theirs) + "): " + lastHack.action }
+            : { text: "-", tone: "muted" })],
           ["Options left", () => {
             const hints = api.crypto.hack.hints();
             return { text: hints ? String(hints.remaining.length) + " of " + lastHackOptions.passwordIndexes.length : "-" };

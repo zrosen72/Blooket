@@ -13,6 +13,9 @@ and lobby inventory actions.
 
 ## Changelog
 ### Unreleased
+- New **Auto Hack** switch (Crypto Hack tab, or `BlookJS.crypto.autoHack(true)`): when you hack someone, it guesses a password for you, never one already known to be wrong for that player. If the target has less than 40% of your Crypto, it leaves the hack without guessing instead (change the share with `BlookJS.crypto.autoHack(true, 25)` for 25%). It leaves the way the page does when there is nobody to hack; if Blooket doesn't let it leave after 3 tries, it guesses instead. Cyber Hack picks the target only after you claim the Hack prize, so this can't decide before claiming. Status shows the last hack (target, their Crypto, guessed or skipped); `BlookJS.crypto.lastHack()` returns it.
+- New **Close Hacked** switch (Crypto Hack tab, or `BlookJS.crypto.closeHacked(true)`): closes the "you got hacked" pop-up as soon as it appears, the same way its own button does. Blooket won't let you claim a prize while it's open, so this also keeps Auto Prize going.
+- Tested on a fake Cyber Hack page; not yet in a real game.
 - Crypto Hack is now called **Cyber Hack** in Blooket (page title "Cyber Hack", at `cyber.blooket.com`). The menu opens on the Crypto Hack tab for it again. Checked in a real Cyber Hack lobby: the messages BlookJS uses (`prizeSelected`, `hackPasswordOptions`, `passwordGuessResult`) are unchanged.
 - Cyber Hack has no Target Richest: you never choose whom to hack. After a Hack prize the page only asks for password options (`requestHackPasswordOptions`, empty), and the server answers with the target it picked (`hackPasswordOptions` with `targetPlayerName`). No message the page sends names a player.
 - New **Target Richest** switch (Gold Quest tab, or `BlookJS.quest.targetRichest(true)`): on a Take or Swap prize it picks whoever has the most gold. It only picks from the players Blooket itself lists (still connected, not you), sends the pick once, and tries again, at the richest player at that moment, only if the screen is still up 1.5 seconds later (at most 3 times). A Swap is always with the richest, even if they have less than you: Blooket doesn't let you skip it, and the richest is still the best of the choices. Status now shows the richest player; `BlookJS.quest.richest()` and `BlookJS.quest.lastTarget()` return it from the console. Tested on a fake Gold Quest page; not yet in a real game.
@@ -120,6 +123,9 @@ Prize and hack-stage helpers for Crypto Hack.
 -   **Auto Reveal** --- displays prize information on the boxes
 -   **Auto Skip** --- automatically skips configured prize types
 -   **Auto Prize** --- automatically claims prizes
+-   **Auto Hack** --- guesses hack passwords for you; leaves the hack
+    when the target has less than 40% of your Crypto
+-   **Close Hacked** --- closes the pop-up when you get hacked
 -   **Dual Mode** --- combines Auto Skip and Auto Prize
 -   **Status** --- shows the stage, prize, Crypto score, hack target,
     and remaining password options
